@@ -9,7 +9,8 @@ export const AUTH_USER_ID_COOKIE = 'madenroll_auth_user_id'
 
 type CookieStore = Awaited<ReturnType<typeof cookies>>
 
-export function buildAuthCookieOptions(maxAge = 60 * 60 * 24 * 14) {
+// 180 days, matching app.jwt.expiration-ms on the backend.
+export function buildAuthCookieOptions(maxAge = 60 * 60 * 24 * 180) {
     return {
         httpOnly: true,
         sameSite: 'lax' as const,
