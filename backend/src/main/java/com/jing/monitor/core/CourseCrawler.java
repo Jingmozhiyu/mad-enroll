@@ -22,12 +22,15 @@ import java.util.List;
  * <p>
  * Strategy:
  * 1. Uses Jsoup for lightweight HTTP requests.
- * 2. Fetches at the COURSE level (api/search/v1/enrollmentPackages/{term}/{subject}/{courseId}).
+ * 2. Fetches at the COURSE level (api/search/v2/enrollmentPackages/{term}/{subject}/{courseId}).
  * 3. Returns a list of all sections to reduce API call frequency.
  */
 @Component
 @Slf4j
 public class CourseCrawler {
+
+    private static final String SEARCH_URL = "https://public.enroll.wisc.edu/api/search/v2";
+    private static final String PACKAGE_PREFIX = "enrollmentPackage-";
 
     @Value("${uw-api.user-agent}")
     private String userAgent;
@@ -45,7 +48,7 @@ public class CourseCrawler {
      */
     public List<SectionInfo> fetchCourseStatus(String termCode, String subjectId, String courseId) {
         // Construct the GET endpoint for course-level details
-        String url = String.format("https://public.enroll.wisc.edu/api/search/v1/enrollmentPackages/%s/%s/%s",
+        String url = String.format(SEARCH_URL + "/enrollmentPackages/%s/%s/%s",
                 termCode, subjectId, courseId);
 
         try {
@@ -134,8 +137,12 @@ public class CourseCrawler {
 
     private SectionInfo parseSectionInfo(JsonNode node, String fallbackCourseId) {
         String docId = node.path("docId").asText();
+        // Keep existing section and subscription identities across the v2 migration.
+        if (docId.startsWith(PACKAGE_PREFIX)) {
+            docId = docId.substring(PACKAGE_PREFIX.length());
+        }
         String sectionId = node.path("enrollmentClassNumber").asText();
-        if (docId == null || docId.isBlank() || sectionId == null || sectionId.isBlank()) {
+        if (docId.isBlank() || sectionId == null || sectionId.isBlank()) {
             return null;
         }
 
@@ -250,8 +257,6 @@ public class CourseCrawler {
      * @return parsed search response JSON, or {@code null} when request fails
      */
     public JsonNode searchCourse(String userQueryString, String termCode, int page) {
-        String searchUrl = "https://public.enroll.wisc.edu/api/search/v1";
-
         try {
             ObjectNode root = mapper.createObjectNode();
             root.put("selectedTerm", termCode);
@@ -270,17 +275,17 @@ public class CourseCrawler {
 
             // match 1: status
             must.addObject().putObject("match")
-                    .put("packageEnrollmentStatus.status", "OPEN WAITLISTED CLOSED");
+                    .put("enrollmentPackage.packageEnrollmentStatus.status", "OPEN WAITLISTED CLOSED");
 
             // match 2: published
-            must.addObject().putObject("match")
-                    .put("published", true);
+            must.addObject().putObject("term")
+                    .put("enrollmentPackage.sections.published", true);
 
             // Convert to string and ready to be sent
             String jsonPayload = mapper.writeValueAsString(root);
 
             // POST Request
-            Connection.Response response = Jsoup.connect(searchUrl)
+            Connection.Response response = Jsoup.connect(SEARCH_URL)
                     .header("Content-Type", "application/json")
                     .header("User-Agent", userAgent)
                     .header("Referer", "https://public.enroll.wisc.edu/")

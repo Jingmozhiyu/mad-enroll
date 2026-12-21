@@ -56,6 +56,16 @@ class CourseCrawlerParseTest {
     }
 
     @Test
+    void v2PackageRetainsExistingSectionIdentity() throws Exception {
+        realPackage.put("docId", "enrollmentPackage-1264-A1-266-240-002-330");
+        ArrayNode packages = mapper.createArrayNode().add(realPackage);
+
+        assertThat(crawler.parseCourseStatus(packages.toString(), "fallback"))
+                .extracting(SectionInfo::getDocId)
+                .containsExactly("1264-A1-266-240-002-330");
+    }
+
+    @Test
     void meetingInfoKeepsClassMeetingsAndDropsExams() throws Exception {
         String meetingInfo = crawler.parseCourseStatus(realPackage.toString(), "fallback").getFirst().getMeetingInfo();
 
