@@ -14,13 +14,13 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 /**
- * Canonical course record keyed by an internal UUID and a unique term/course pair.
+ * Canonical course record keyed by an internal UUID and a unique term/subject/course combination.
  */
 @Entity
 @Table(
         name = "courses",
         uniqueConstraints = {
-                @UniqueConstraint(name = "uk_course_term_course_id", columnNames = {"term_code", "course_id"})
+                @UniqueConstraint(name = "uk_course_term_subject_course_id", columnNames = {"term_code", "subject_code", "course_id"})
         }
 )
 @Data

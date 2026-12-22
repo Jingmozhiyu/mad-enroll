@@ -17,7 +17,7 @@ import java.util.UUID;
 @Repository
 public interface CourseRepository extends JpaRepository<Course, UUID> {
 
-    Optional<Course> findByTermCodeAndCourseId(String termCode, String courseId);
+    Optional<Course> findByTermCodeAndSubjectIdAndCourseId(String termCode, String subjectId, String courseId);
 
     @Query("""
             select c

@@ -133,7 +133,8 @@ public class SubscriptionService {
             throw new RuntimeException("Course details unavailable: " + courseId);
         }
 
-        if (infos.stream().anyMatch(info -> !termCode.equals(info.getTermCode()) || !courseId.equals(info.getCourseId()))) {
+        if (infos.stream().anyMatch(info -> !termCode.equals(info.getTermCode())
+                || !subjectId.equals(info.getSubjectId()) || !courseId.equals(info.getCourseId()))) {
             throw new IllegalArgumentException("Course details do not match the requested term and course.");
         }
         Map<String, SectionInfo> infosByDocId = infos.stream()
@@ -214,7 +215,8 @@ public class SubscriptionService {
      */
     private Map<String, CourseSection> insertMissingSections(List<SectionInfo> infos) {
         SectionInfo firstInfo = infos.get(0);
-        Course course = courseRepository.findByTermCodeAndCourseId(firstInfo.getTermCode(), firstInfo.getCourseId())
+        Course course = courseRepository.findByTermCodeAndSubjectIdAndCourseId(
+                        firstInfo.getTermCode(), firstInfo.getSubjectId(), firstInfo.getCourseId())
                 .orElseGet(() -> courseRepository.save(newCourse(firstInfo)));
 
         // Sections are matched by doc id only: one class number (e.g. a lab) can belong to several packages.

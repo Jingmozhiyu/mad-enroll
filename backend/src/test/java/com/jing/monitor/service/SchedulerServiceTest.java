@@ -230,7 +230,7 @@ class SchedulerServiceTest {
 
         poll();
         verify(opsAlertService).alert(eq("crawler-failures"), anyString(),
-                eq("20 consecutive course fetches failed. Last: 1272:015594 (HTTP 403 (blocked/rate limited) for 1272:015594)."));
+                eq("20 consecutive course fetches failed. Last: 1272:754:015594 (HTTP 403 (blocked/rate limited) for 1272:015594)."));
 
         crawlReturns(info("doc-1", "11111", StatusMapping.CLOSED, 0, 0));
         poll();
@@ -387,6 +387,20 @@ class SchedulerServiceTest {
         assertThat(status.getAvgRevisitMs()).isNull();
         assertThat(status.getQueueSize()).isEqualTo(1);
         assertThat(status.getOldestQueuedWaitMs()).isNotNull();
+    }
+
+    @Test
+    void crossListedSubjectsQueueIndependentlyAndOnlyOncePerSubject() {
+        Course other = new Course(TERM, COURSE_ID);
+        other.setId(UUID.randomUUID());
+        other.setSubjectId("320");
+        when(courseRepository.findAllDueForPolling(any())).thenReturn(List.of(course, other));
+
+        scheduler.monitorTask();
+        scheduler.monitorTask();
+
+        assertThat(scheduler.getSchedulerStatus().getQueuedCourseIds()).containsExactly(
+                TERM + ":" + SUBJECT + ":" + COURSE_ID, TERM + ":320:" + COURSE_ID);
     }
 
     private void poll() {

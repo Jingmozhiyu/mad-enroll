@@ -161,7 +161,7 @@ public class SchedulerService {
         String termCode = q.termCode();
         LocalDateTime startedAt = LocalDateTime.now();
         lastFetchStartedAt = startedAt;
-        lastFetchedCourseId = termCode + ":" + courseId;
+        lastFetchedCourseId = courseKey(termCode, subjectId, courseId);
         long startedAtMillis = System.currentTimeMillis();
         lastFetchStartedAtMillis = startedAtMillis;
 
@@ -172,15 +172,15 @@ public class SchedulerService {
                 return;
             }
 
-            recordFetch(termCode + ":" + courseId, q.enqueuedAtMillis(), startedAtMillis);
+            recordFetch(courseKey(termCode, subjectId, courseId), q.enqueuedAtMillis(), startedAtMillis);
             processSingleCourse(termCode, subjectId, courseId, subs, startedAt);
         } catch (Exception e) {
-            scheduleAfterFailureSafely(resolveCourseById(q.courseUuid()), startedAt, termCode + ":" + courseId);
+            scheduleAfterFailureSafely(resolveCourseById(q.courseUuid()), startedAt, courseKey(termCode, subjectId, courseId));
             log.error("[Scheduler] Unhandled error while consuming queued course {}:{}", termCode, courseId, e);
-            recordFetchFailure(termCode + ":" + courseId);
+            recordFetchFailure(courseKey(termCode, subjectId, courseId));
         } finally {
             lastFetchFinishedAt = LocalDateTime.now();
-            logSlowTask("fetch", startedAtMillis, termCode + ":" + courseId);
+            logSlowTask("fetch", startedAtMillis, courseKey(termCode, subjectId, courseId));
         }
     }
 
@@ -204,10 +204,11 @@ public class SchedulerService {
             if (infos == null || infos.isEmpty()) {
                 log.warn("[Scheduler] Fetch failed or returned empty data for course {}", courseId);
                 scheduleAfterFailure(course, polledAt);
-                recordFetchFailure(termCode + ":" + courseId);
+                recordFetchFailure(courseKey(termCode, subjectId, courseId));
                 return;
             }
-            if (infos.stream().anyMatch(info -> !termCode.equals(info.getTermCode()) || !courseId.equals(info.getCourseId()))) {
+            if (infos.stream().anyMatch(info -> !termCode.equals(info.getTermCode())
+                || !subjectId.equals(info.getSubjectId()) || !courseId.equals(info.getCourseId()))) {
                 throw new IllegalArgumentException("Crawler returned a different term or course.");
             }
 
@@ -224,7 +225,7 @@ public class SchedulerService {
             // subsByDocId: section doc id -> enabled subs targeting that section.
             Map<String, List<UserSectionSubscription>> subsByDocId =
                     subs.stream().collect(Collectors.groupingBy(sub -> sub.getSection().getDocId(), HashMap::new, Collectors.toList()));
-            reportVanishedSubscribedSections(termCode + ":" + courseId, infos, subsByDocId);
+            reportVanishedSubscribedSections(courseKey(termCode, subjectId, courseId), infos, subsByDocId);
 
             // relevantStateChanged: whether any enabled section changed in status/openSeats/waitlistSeats this round.
             boolean relevantStateChanged = false;
@@ -283,7 +284,7 @@ public class SchedulerService {
         } catch (Exception e) {
             scheduleAfterFailure(course, polledAt);
             log.error("[Scheduler] Error processing course {}", courseId, e);
-            recordFetchFailure(termCode + ":" + courseId);
+            recordFetchFailure(courseKey(termCode, subjectId, courseId));
         }
     }
 
@@ -426,7 +427,8 @@ public class SchedulerService {
      */
     private Course upsertCourse(Course course, SectionInfo info) {
         Course targetCourse = course == null
-                ? courseRepository.findByTermCodeAndCourseId(info.getTermCode(), info.getCourseId())
+                ? courseRepository.findByTermCodeAndSubjectIdAndCourseId(
+                        info.getTermCode(), info.getSubjectId(), info.getCourseId())
                 .orElseGet(() -> new Course(info.getTermCode(), info.getCourseId()))
                 : course;
         targetCourse.setTermCode(info.getTermCode());
@@ -436,6 +438,10 @@ public class SchedulerService {
         return courseRepository.save(targetCourse);
     }
 
+    private static String courseKey(String termCode, String subjectId, String courseId) {
+        return termCode + ":" + subjectId + ":" + courseId;
+    }
+
     /**
      * Adds one due course into the in-memory queue if it is not already waiting there.
      *
@@ -443,7 +449,7 @@ public class SchedulerService {
      * @return true when the course was newly enqueued
      */
     private synchronized boolean enqueueCourseIfAbsent(UUID courseUuid, String courseId, String termCode, String subjectId) {
-        String queueKey = termCode + ":" + courseId;
+        String queueKey = courseKey(termCode, subjectId, courseId);
         QueuedCourse q = new QueuedCourse(courseUuid, courseId, termCode, subjectId, System.currentTimeMillis());
         if (!queuedCourseIds.add(queueKey)) {
             return false;
@@ -460,7 +466,7 @@ public class SchedulerService {
     private synchronized QueuedCourse pollNextCourseId() {
         QueuedCourse q = dueCourseQueue.poll();
         if (q != null) {
-            queuedCourseIds.remove(q.termCode() + ":" + q.courseId());
+            queuedCourseIds.remove(courseKey(q.termCode(), q.subjectId(), q.courseId()));
         }
         return q;
     }
@@ -702,7 +708,7 @@ public class SchedulerService {
      * Records one fetch for the admin throughput and latency figures: how long the course waited in
      * the queue after it became due, and how long since its previous fetch (its revisit time).
      *
-     * @param courseKey termCode:courseId
+     * @param courseKey termCode:subjectId:courseId
      * @param enqueuedAtMillis when the heartbeat queued the course
      * @param startedAtMillis when this fetch started
      */
@@ -770,7 +776,7 @@ public class SchedulerService {
         dto.setDueCourseCount(courseRepository.countDueForPolling(now));
         dto.setQueueSize(dueCourseQueue.size());
         dto.setQueuedCourseIds(List.copyOf(dueCourseQueue.stream()
-                .map(q -> q.termCode() + ":" + q.courseId())
+                .map(q -> courseKey(q.termCode(), q.subjectId(), q.courseId()))
                 .toList()));
         dto.setLastHeartbeatAt(lastHeartbeatAt);
         dto.setLastFetchStartedAt(lastFetchStartedAt);
